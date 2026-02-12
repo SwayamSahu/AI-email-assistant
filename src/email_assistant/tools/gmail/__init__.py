@@ -1,4 +1,9 @@
-"""Gmail tools for email assistant."""
+# src/email_assistant/tools/gmail/__init__.py
+"""Gmail tools for email assistant.
+
+Summary: Lightweight wrappers exposing Gmail and Calendar tools used by the
+email assistant (fetch, send, calendar check/scheduling).
+"""
 
 from email_assistant.tools.gmail.gmail_tools import (
     fetch_emails_tool,

@@ -1,3 +1,4 @@
+# src/email_assistant/tools/gmail/prompt_templates.py
 """Tool prompt templates for Gmail integration."""
 
 # Gmail tools prompt for insertion into agent system prompts

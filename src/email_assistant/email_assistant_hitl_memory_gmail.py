@@ -1,3 +1,33 @@
+# src/email_assistant/email_assistant_hitl_memory_gmail.py
+"""Gmail-integrated Email Assistant with Human-in-the-Loop and Memory.
+
+This module implements a sophisticated email assistant agent that:
+
+1. **Triage Stage**: Analyzes incoming emails to classify them as:
+   - "respond": Emails that need a response
+   - "ignore": Spam, marketing, or irrelevant emails
+   - "notify": Important emails that need human review
+
+2. **Response Stage**: Generates appropriate responses using AI:
+   - Drafts emails, calendar invitations, or questions
+   - Integrates with Gmail API for real email processing
+   - Uses memory to learn from user feedback
+
+3. **Human-in-the-Loop (HITL)**: Allows users to:
+   - Review and approve generated responses before sending
+   - Edit drafts before they're sent
+   - Provide feedback that improves future responses
+   - Ignore suggestions and update preferences
+
+4. **Memory System**: Learns from user interactions:
+   - Triage preferences: What types of emails to respond to
+   - Response preferences: How to write emails
+   - Calendar preferences: Meeting scheduling patterns
+
+The workflow uses LangGraph to orchestrate the multi-step process, storing intermediate
+states and allowing interrupts for human feedback.
+"""
+
 from typing import Literal
 
 from langchain.chat_models import init_chat_model
@@ -16,20 +46,36 @@ from dotenv import load_dotenv
 
 load_dotenv(".env")
 
+# ============================================================================
+# Tool and Model Initialization
+# ============================================================================
+
 # Get tools with Gmail tools
+# This includes: send_email, schedule_meeting, check_calendar, Question (ask user), and Done
 tools = get_tools(["send_email_tool", "schedule_meeting_tool", "check_calendar_tool", "Question", "Done"], include_gmail=True)
 tools_by_name = get_tools_by_name(tools)
 
 # Initialize the LLM for use with router / structured output
+# Temperature 0.0 ensures deterministic responses
 llm = init_chat_model("openai:gpt-4.1", temperature=0.0)
 llm_router = llm.with_structured_output(RouterSchema) 
 
 # Initialize the LLM, enforcing tool use (of any available tools) for agent
+# bind_tools ensures the LLM will call one of the available tools
 llm = init_chat_model("openai:gpt-4.1", temperature=0.0)
 llm_with_tools = llm.bind_tools(tools, tool_choice="required")
 
+# ============================================================================
+# Memory Management Functions
+# ============================================================================
+
 def get_memory(store, namespace, default_content=None):
-    """Get memory from the store or initialize with default if it doesn't exist.
+    """
+    Retrieve memory from the store or initialize with default if it doesn't exist.
+    
+    This function implements a "lazy initialization" pattern - if memory hasn't been
+    stored yet, it creates it with sensible defaults. This allows the agent to learn
+    and improve as it interacts with users.
     
     Args:
         store: LangGraph BaseStore instance to search for existing memory
@@ -56,34 +102,59 @@ def get_memory(store, namespace, default_content=None):
     return user_preferences 
 
 def update_memory(store, namespace, messages):
-    """Update memory profile in the store.
+    """
+    Update memory profile in the store based on user feedback.
+    
+    This function allows the agent to "learn" from user interactions. When a user
+    edits a response, ignores a suggestion, or provides feedback, this function
+    updates the stored preferences so future responses are better aligned with
+    user preferences.
     
     Args:
         store: LangGraph BaseStore instance to update memory
         namespace: Tuple defining the memory namespace, e.g. ("email_assistant", "triage_preferences")
-        messages: List of messages to update the memory with
+        messages: List of messages to update the memory with (usually includes user feedback)
     """
 
     # Get the existing memory
     user_preferences = store.get(namespace, "user_preferences")
-    # Update the memory
+    
+    # Initialize LLM with structured output for updating preferences
+    # This ensures the updated memory is well-structured and consistent
     llm = init_chat_model("openai:gpt-4.1", temperature=0.0).with_structured_output(UserPreferences)
+    
+    # Call the LLM to intelligently update the memory based on the feedback messages
+    # The MEMORY_UPDATE_INSTRUCTIONS tells the LLM how to incorporate user feedback
     result = llm.invoke(
         [
             {"role": "system", "content": MEMORY_UPDATE_INSTRUCTIONS.format(current_profile=user_preferences.value, namespace=namespace)},
         ] + messages
     )
-    # Save the updated memory to the store
+    
+    # Save the updated memory to the store for future use
     store.put(namespace, "user_preferences", result.user_preferences)
 
-# Nodes 
+
+# ============================================================================
+# Workflow Nodes (LangGraph Steps)
+# ============================================================================
+
 def triage_router(state: State, store: BaseStore) -> Command[Literal["triage_interrupt_handler", "response_agent", "__end__"]]:
-    """Analyze email content to decide if we should respond, notify, or ignore.
+    """
+    First step: Analyze email content to decide if we should respond, notify, or ignore.
 
     The triage step prevents the assistant from wasting time on:
     - Marketing emails and spam
     - Company-wide announcements
     - Messages meant for other teams
+    
+    This uses the user's learned triage preferences to make more accurate decisions over time.
+    
+    Returns:
+        Command directing the workflow to:
+        - "response_agent": If the email needs a response
+        - "triage_interrupt_handler": If the email needs human review
+        - "__end__": If the email should be ignored
     """
     
     # Parse the email input
@@ -95,7 +166,7 @@ def triage_router(state: State, store: BaseStore) -> Command[Literal["triage_int
     # Create email markdown for Agent Inbox in case of notification  
     email_markdown = format_gmail_markdown(subject, author, to, email_thread, email_id)
 
-    # Search for existing triage_preferences memory
+    # Search for existing triage_preferences memory (or use defaults if none exist)
     triage_instructions = get_memory(store, ("email_assistant", "triage_preferences"), default_triage_instructions)
 
     # Format system prompt with background and triage instructions
@@ -104,7 +175,7 @@ def triage_router(state: State, store: BaseStore) -> Command[Literal["triage_int
         triage_instructions=triage_instructions,
     )
 
-    # Run the router LLM
+    # Run the router LLM - it will classify the email
     result = llm_router.invoke(
         [
             {"role": "system", "content": system_prompt},
@@ -154,7 +225,17 @@ def triage_router(state: State, store: BaseStore) -> Command[Literal["triage_int
     return Command(goto=goto, update=update)
 
 def triage_interrupt_handler(state: State, store: BaseStore) -> Command[Literal["response_agent", "__end__"]]:
-    """Handles interrupts from the triage step"""
+    """
+    Handle emails classified as "notify" by interrupting the workflow for human review.
+    
+    This node sends the email to the Agent Inbox for human review and waits for feedback.
+    The human can decide to:
+    - "response": Respond to the email with custom feedback
+    - "ignore": Ignore the email and update preferences to avoid similar emails
+    
+    Returns:
+        Command directing to either response_agent or END based on human decision
+    """
     
     # Parse the email input
     author, to, subject, email_thread, email_id = parse_gmail(state["email_input"])
@@ -167,23 +248,25 @@ def triage_interrupt_handler(state: State, store: BaseStore) -> Command[Literal[
                 "content": f"Email to notify user about: {email_markdown}"
                 }]
 
-    # Create interrupt for Agent Inbox
+    # Create interrupt request for Agent Inbox
+    # This allows the human to see the email and decide what to do
     request = {
         "action_request": {
             "action": f"Email Assistant: {state['classification_decision']}",
             "args": {}
         },
         "config": {
-            "allow_ignore": True,  
-            "allow_respond": True,
-            "allow_edit": False, 
-            "allow_accept": False,  
+            "allow_ignore": True,  # User can ignore the email
+            "allow_respond": True,  # User can respond to the email
+            "allow_edit": False,   # User can't edit at this stage
+            "allow_accept": False, # No pre-generated action to accept
         },
         # Email to show in Agent Inbox
         "description": email_markdown,
     }
 
     # Send to Agent Inbox and wait for response
+    # This is a blocking call - execution pauses until the human responds
     response = interrupt([request])[0]
 
     # If user provides feedback, go to response agent and use feedback to respond to email   
@@ -223,14 +306,25 @@ def triage_interrupt_handler(state: State, store: BaseStore) -> Command[Literal[
     return Command(goto=goto, update=update)
 
 def llm_call(state: State, store: BaseStore):
-    """LLM decides whether to call a tool or not"""
+    """
+    Call the LLM to generate a response to the email.
     
-    # Search for existing cal_preferences memory
+    This node uses the full LLM with all available tools. The LLM will decide
+    which tool to use (send_email, schedule_meeting, question, etc.) based on
+    the email content and the user's preferences stored in memory.
+    
+    Returns:
+        Updated state with the LLM's response (which includes tool calls)
+    """
+    
+    # Search for existing cal_preferences memory (or use defaults)
     cal_preferences = get_memory(store, ("email_assistant", "cal_preferences"), default_cal_preferences)
     
-    # Search for existing response_preferences memory
+    # Search for existing response_preferences memory (or use defaults)
     response_preferences = get_memory(store, ("email_assistant", "response_preferences"), default_response_preferences)
 
+    # Call the LLM with all tools available
+    # The LLM will generate a response with tool calls if needed
     return {
         "messages": [
             llm_with_tools.invoke(
@@ -238,8 +332,8 @@ def llm_call(state: State, store: BaseStore):
                     {"role": "system", "content": agent_system_prompt_hitl_memory.format(
                         tools_prompt=GMAIL_TOOLS_PROMPT,
                         background=default_background,
-                        response_preferences=response_preferences, 
-                        cal_preferences=cal_preferences
+                        response_preferences=response_preferences,  # Learned email writing style
+                        cal_preferences=cal_preferences  # Learned calendar preferences
                     )}
                 ]
                 + state["messages"]
@@ -248,7 +342,20 @@ def llm_call(state: State, store: BaseStore):
     }
     
 def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_call", "__end__"]]:
-    """Creates an interrupt for human review of tool calls"""
+    """
+    Handle tool calls by interrupting for human review and approval.
+    
+    This is the core of the human-in-the-loop functionality. Before executing
+    critical actions (sending emails, scheduling meetings), we send them to
+    the Agent Inbox for human approval. The human can:
+    - "accept": Execute the action as-is
+    - "edit": Modify the action before execution
+    - "ignore": Don't execute this action
+    - "response": Provide feedback to improve future actions
+    
+    Returns:
+        Command with tool execution results or feedback messages
+    """
     
     # Store messages
     result = []
@@ -257,12 +364,15 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
     goto = "llm_call"
 
     # Iterate over the tool calls in the last message
+    # (the LLM may have generated multiple tool calls)
     for tool_call in state["messages"][-1].tool_calls:
         
         # Allowed tools for HITL
+        # These tools require human approval before execution
         hitl_tools = ["send_email_tool", "schedule_meeting_tool", "Question"]
         
         # If tool is not in our HITL list, execute it directly without interruption
+        # (e.g., check_calendar_tool is safe to run without review)
         if tool_call["name"] not in hitl_tools:
 
             # Execute search_memory and other tools without interruption
@@ -272,6 +382,7 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
             continue
             
         # Get original email from email_input in state
+        # This provides context in the Agent Inbox
         email_input = state["email_input"]
         author, to, subject, email_thread, email_id = parse_gmail(email_input)
         original_email_markdown = format_gmail_markdown(subject, author, to, email_thread, email_id)
@@ -280,13 +391,13 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
         tool_display = format_for_display(tool_call)
         description = original_email_markdown + tool_display
 
-        # Configure what actions are allowed in Agent Inbox
+        # Configure what actions are allowed in Agent Inbox based on the tool
         if tool_call["name"] == "send_email_tool":
             config = {
-                "allow_ignore": True,
-                "allow_respond": True,
-                "allow_edit": True,
-                "allow_accept": True,
+                "allow_ignore": True,  # User can ignore the draft
+                "allow_respond": True,  # User can provide feedback
+                "allow_edit": True,  # User can edit before sending
+                "allow_accept": True,  # User can approve and send
             }
         elif tool_call["name"] == "schedule_meeting_tool":
             config = {
@@ -298,14 +409,14 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
         elif tool_call["name"] == "Question":
             config = {
                 "allow_ignore": True,
-                "allow_respond": True,
-                "allow_edit": False,
-                "allow_accept": False,
+                "allow_respond": True,  # User provides answer to the question
+                "allow_edit": False,  # Can't edit a question
+                "allow_accept": False,  # No action to accept
             }
         else:
             raise ValueError(f"Invalid tool call: {tool_call['name']}")
 
-        # Create the interrupt request
+        # Create the interrupt request for Agent Inbox
         request = {
             "action_request": {
                 "action": tool_call["name"],
@@ -316,6 +427,7 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
         }
 
         # Send to Agent Inbox and wait for response
+        # Execution pauses here until the human responds
         response = interrupt([request])[0]
 
         # Handle the responses 
@@ -358,7 +470,8 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
                 # Add only the tool response message
                 result.append({"role": "tool", "content": observation, "tool_call_id": current_id})
 
-                # This is new: update the memory
+                # This is new: update the memory with user's edit preferences
+                # This helps the LLM learn to write emails more like the user's style
                 update_memory(store, ("email_assistant", "response_preferences"), [{
                     "role": "user",
                     "content": f"User edited the email response. Here is the initial email generated by the assistant: {initial_tool_call}. Here is the edited email: {edited_args}. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
@@ -373,7 +486,8 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
                 # Add only the tool response message
                 result.append({"role": "tool", "content": observation, "tool_call_id": current_id})
 
-                # This is new: update the memory
+                # This is new: update the memory with user's calendar preferences
+                # This helps the LLM learn to schedule meetings more like the user's style
                 update_memory(store, ("email_assistant", "cal_preferences"), [{
                     "role": "user",
                     "content": f"User edited the calendar invitation. Here is the initial calendar invitation generated by the assistant: {initial_tool_call}. Here is the edited calendar invitation: {edited_args}. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
@@ -390,7 +504,8 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
                 result.append({"role": "tool", "content": "User ignored this email draft. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
-                # This is new: update the memory
+                # This is new: update the memory with user's decision to ignore
+                # This helps the LLM improve triage - it learns what emails NOT to respond to
                 update_memory(store, ("email_assistant", "triage_preferences"), state["messages"] + result + [{
                     "role": "user",
                     "content": f"The user ignored the email draft. That means they did not want to respond to the email. Update the triage preferences to ensure emails of this type are not classified as respond. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
@@ -401,7 +516,7 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
                 result.append({"role": "tool", "content": "User ignored this calendar meeting draft. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
-                # This is new: update the memory
+                # This is new: update the memory with user's decision to ignore
                 update_memory(store, ("email_assistant", "triage_preferences"), state["messages"] + result + [{
                     "role": "user",
                     "content": f"The user ignored the calendar meeting draft. That means they did not want to schedule a meeting for this email. Update the triage preferences to ensure emails of this type are not classified as respond. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
@@ -412,7 +527,7 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
                 result.append({"role": "tool", "content": "User ignored this question. Ignore this email and end the workflow.", "tool_call_id": tool_call["id"]})
                 # Go to END
                 goto = END
-                # This is new: update the memory
+                # This is new: update the memory with user's decision to ignore
                 update_memory(store, ("email_assistant", "triage_preferences"), state["messages"] + result + [{
                     "role": "user",
                     "content": f"The user ignored the Question. That means they did not want to answer the question or deal with this email. Update the triage preferences to ensure emails of this type are not classified as respond. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
@@ -427,7 +542,8 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
             if tool_call["name"] == "send_email_tool":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
                 result.append({"role": "tool", "content": f"User gave feedback, which can we incorporate into the email. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
-                # This is new: update the memory
+                # This is new: update the memory with user's feedback
+                # This helps improve future email drafts
                 update_memory(store, ("email_assistant", "response_preferences"), state["messages"] + result + [{
                     "role": "user",
                     "content": f"User gave feedback, which we can use to update the response preferences. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
@@ -436,7 +552,8 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
             elif tool_call["name"] == "schedule_meeting_tool":
                 # Don't execute the tool, and add a message with the user feedback to incorporate into the email
                 result.append({"role": "tool", "content": f"User gave feedback, which can we incorporate into the meeting request. Feedback: {user_feedback}", "tool_call_id": tool_call["id"]})
-                # This is new: update the memory
+                # This is new: update the memory with user's feedback
+                # This helps improve future meeting scheduling
                 update_memory(store, ("email_assistant", "cal_preferences"), state["messages"] + result + [{
                     "role": "user",
                     "content": f"User gave feedback, which we can use to update the calendar preferences. Follow all instructions above, and remember: {MEMORY_UPDATE_INSTRUCTIONS_REINFORCEMENT}."
@@ -458,7 +575,13 @@ def interrupt_handler(state: State, store: BaseStore) -> Command[Literal["llm_ca
 
 # Conditional edge function
 def should_continue(state: State, store: BaseStore) -> Literal["interrupt_handler", "mark_as_read_node"]:
-    """Route to tool handler, or end if Done tool called"""
+    """
+    Route to tool handler, or mark as read if Done tool was called.
+    
+    This conditional logic determines whether to:
+    - "interrupt_handler": Process the next tool call (may loop multiple times)
+    - "mark_as_read_node": End the workflow (Done tool was called)
+    """
     messages = state["messages"]
     last_message = messages[-1]
     if last_message.tool_calls:
@@ -470,9 +593,14 @@ def should_continue(state: State, store: BaseStore) -> Literal["interrupt_handle
                 return "interrupt_handler"
 
 def mark_as_read_node(state: State):
+    """Mark the processed email as read in Gmail."""
     email_input = state["email_input"]
     author, to, subject, email_thread, email_id = parse_gmail(email_input)
     mark_as_read(email_id)
+
+# ============================================================================
+# Build the Response Agent Workflow
+# ============================================================================
 
 # Build workflow
 agent_builder = StateGraph(State)
@@ -497,15 +625,57 @@ agent_builder.add_edge("mark_as_read_node", END)
 # Compile the agent
 response_agent = agent_builder.compile()
 
-# Build overall workflow with store and checkpointer
-overall_workflow = (
-    StateGraph(State, input=StateInput)
-    .add_node(triage_router)
-    .add_node(triage_interrupt_handler)
-    .add_node("response_agent", response_agent)
-    .add_node("mark_as_read_node", mark_as_read_node)
-    .add_edge(START, "triage_router")
-    .add_edge("mark_as_read_node", END)
-)
 
+# agent_builder = StateGraph(State)
+
+# agent_builder.add_node("llm_call", llm_call)
+# agent_builder.add_node("interrupt_handler", interrupt_handler)
+# agent_builder.add_node("mark_as_read_node", mark_as_read_node)
+
+# agent_builder.add_edge(START, "llm_call")
+
+# agent_builder.add_conditional_edges(
+#     "llm_call",
+#     should_continue,
+#     {
+#         "interrupt_handler": "interrupt_handler",
+#         "mark_as_read_node": "mark_as_read_node",
+#     },
+# )
+
+# agent_builder.add_edge("interrupt_handler", "llm_call")
+# agent_builder.add_edge("mark_as_read_node", END)
+
+# response_agent = agent_builder.compile()
+
+
+# ============================================================================
+# Build the Overall Workflow
+# ============================================================================
+
+# Build overall workflow with store and checkpointer
+# This is the main entry point for processing emails
+# overall_workflow = (
+#     StateGraph(State, input=StateInput)
+#     .add_node(triage_router)  # First step: classify email
+#     .add_node(triage_interrupt_handler)  # Handle emails that need review
+#     .add_node("response_agent", response_agent)  # Generate response
+#     .add_node("mark_as_read_node", mark_as_read_node)  # Mark as read when done
+#     .add_edge(START, "triage_router")  # Start by triaging
+#     .add_edge("mark_as_read_node", END)  # End after marking as read
+# )
+
+overall_workflow = StateGraph(State, input=StateInput)
+
+overall_workflow.add_node("triage_router", triage_router)
+overall_workflow.add_node("triage_interrupt_handler", triage_interrupt_handler)
+overall_workflow.add_node("response_agent", response_agent)
+overall_workflow.add_node("mark_as_read_node", mark_as_read_node)
+
+overall_workflow.add_edge(START, "triage_router")
+overall_workflow.add_edge("mark_as_read_node", END)
+
+
+# Compile the final email assistant workflow
+# This is the entry point for using the assistant
 email_assistant = overall_workflow.compile()

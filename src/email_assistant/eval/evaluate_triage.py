@@ -1,3 +1,30 @@
+# src/email_assistant/eval/evaluate_triage.py
+"""Email triage evaluation runner
+
+Summary:
+- This script wires up a small evaluation pipeline that runs the
+    StateGraph-based `email_assistant` on a curated dataset of example
+    emails (`examples_triage`) and computes a simple classification
+    accuracy measure. It stores results in LangSmith and creates a
+    small bar-plot visualization of performance.
+
+Visual workflow (Mermaid-like):
+
+```mermaid
+flowchart TB
+    A[Dataset: examples_triage] --> B[LangSmith Dataset]
+    B --> C[Run `target_email_assistant` on each example]
+    C --> D[Collect assistant outputs]
+    D --> E[Run `classification_evaluator`]
+    E --> F[Aggregate scores & save visualization]
+```
+
+Beginner notes:
+- `langsmith.Client` stores datasets, examples, and experiment results.
+- `target_email_assistant` wraps calling the workflow agent and
+    returns a lightweight dict with the `classification_decision` key.
+"""
+
 from langsmith import Client
 from langsmith import testing as t
 
@@ -9,101 +36,119 @@ from email_assistant.eval.email_dataset import examples_triage
 
 from email_assistant.email_assistant import email_assistant
 
-# Client 
+# Create a LangSmith client used to store datasets and experiment results
 client = Client()
 
-# Dataset name
+# Name used inside LangSmith to identify this dataset
 dataset_name = "Interrupt Workshop: E-mail Triage Dataset"
 
-# If the dataset doesn't exist, create it
+# Ensure the dataset exists in LangSmith; create and populate it if missing
 if not client.has_dataset(dataset_name=dataset_name):
 
-    # Create the dataset
+    # Create a new dataset object (stored remotely in LangSmith)
     dataset = client.create_dataset(
-        dataset_name=dataset_name, 
+        dataset_name=dataset_name,
         description="A dataset of e-mails and their triage decisions."
     )
 
-    # Add examples to the dataset
+    # Upload example items (from `examples_triage`) into the dataset
     client.create_examples(dataset_id=dataset.id, examples=examples_triage)
 
 # Target functions that run our email assistants
 def target_email_assistant(inputs: dict) -> dict:
-    """Process an email through the workflow-based email assistant.
-    
+    """Run the StateGraph workflow agent on a single dataset example.
+
+    This function is the adapter used by LangSmith's evaluation runner.
+    It receives a dataset row (a dict) with the field `email_input` and
+    calls `email_assistant.invoke(...)` which runs the workflow defined
+    in `email_assistant.py`.
+
     Args:
-        inputs: A dictionary containing the email_input field from the dataset
-        
+        inputs: A dataset row containing at least the `email_input` field.
+
     Returns:
-        A formatted dictionary with the assistant's response messages
+        A dict containing `classification_decision` so the evaluator can
+        compare it against the ground-truth label.
     """
     try:
+        # Invoke the workflow-based assistant with the email text
         response = email_assistant.invoke({"email_input": inputs["email_input"]})
+
+        # The workflow is expected to return a `classification_decision` key.
+        # If the workflow changes shape, we defend by returning 'unknown'.
         if "classification_decision" in response:
             return {"classification_decision": response['classification_decision']}
         else:
             print("No classification_decision in response from workflow agent")
             return {"classification_decision": "unknown"}
     except Exception as e:
+        # Catch and log any unexpected errors during agent invocation.
         print(f"Error in workflow agent: {e}")
         return {"classification_decision": "unknown"}
 
-## Evaluator 
-feedback_key = "classification" # Key saved to langsmith
+## Evaluator
+# The key used in LangSmith feedback records for the classifier label
+feedback_key = "classification"
+
 
 def classification_evaluator(outputs: dict, reference_outputs: dict) -> bool:
-    """Check if the answer exactly matches the expected answer."""
+    """Simple evaluator that returns True if the predicted classification
+    exactly matches the reference (case-insensitive).
+
+    This is intentionally strict: it enforces exact label equality. For
+    more forgiving evaluation, you could implement fuzzy matching or a
+    mapping between equivalent labels.
+    """
     return outputs["classification_decision"].lower() == reference_outputs["classification"].lower()
 
+
+# Run the evaluation over the dataset in LangSmith. `client.evaluate` will
+# iterate over examples, call `target_email_assistant` for each, and run the
+# provided evaluators. Results are returned as an ExperimentResults object.
 experiment_results_workflow = client.evaluate(
-    # Run agent 
-    target_email_assistant,
-    # Dataset name   
-    data=dataset_name,
-    # Evaluator
-    evaluators=[
-        classification_evaluator
-    ],
-    # Name of the experiment
-    experiment_prefix="E-mail assistant workflow", 
-    # Number of concurrent evaluations
-    max_concurrency=2, 
+    target_email_assistant,  # function that runs the assistant on one example
+    data=dataset_name,  # the LangSmith dataset to evaluate against
+    evaluators=[classification_evaluator],  # list of evaluator callables
+    experiment_prefix="E-mail assistant workflow",
+    max_concurrency=2,  # control parallelism during evaluation
 )
 
 ## Add visualization
-# Convert evaluation results to pandas dataframes
+# Convert evaluation results to pandas DataFrame for analysis/visualization
 df_workflow = experiment_results_workflow.to_pandas()
 
-# Calculate mean scores (values are on a 0-1 scale)
-workflow_score = df_workflow[f'feedback.classification_evaluator'].mean() if f'feedback.classification_evaluator' in df_workflow.columns else 0.0
+# The evaluation framework stores feedback under a column named
+# 'feedback.classification_evaluator' when the evaluator is used. We
+# compute the mean score (0-1) as a simple aggregate metric.
+workflow_score = (
+    df_workflow[f'feedback.classification_evaluator'].mean()
+    if f'feedback.classification_evaluator' in df_workflow.columns
+    else 0.0
+)
 
-# Create a bar plot comparing the two models
+# Visualization: a simple bar chart showing average score for the agent
 plt.figure(figsize=(10, 6))
 models = ['Agentic Workflow']
 scores = [workflow_score]
 
-# Create bars with distinct colors
-plt.bar(models, scores, color=['#5DA5DA', '#FAA43A'], width=0.5)
+# Draw bars (single bar here, but expandable to multiple models)
+plt.bar(models, scores, color=['#5DA5DA'], width=0.5)
 
-# Add labels and title
+# Add labels and a descriptive title
 plt.xlabel('Agent Type')
 plt.ylabel('Average Score')
 plt.title(f'Email Triage Performance Comparison - {feedback_key.capitalize()} Score')
 
-# Add score values on top of bars
+# Annotate the bar with the numeric score
 for i, score in enumerate(scores):
     plt.text(i, score + 0.02, f'{score:.2f}', ha='center', fontweight='bold')
 
-# Set y-axis limit
+# Constrain y-axis and add grid lines for readability
 plt.ylim(0, 1.1)
-
-# Add grid lines for better readability
 plt.grid(axis='y', linestyle='--', alpha=0.7)
 
-# Ensure the output directory exists
+# Ensure the results folder exists and save the plot with a timestamp
 os.makedirs('eval/results', exist_ok=True)
-
-# Save the plot with timestamp
 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 plot_path = f'eval/results/triage_comparison_{timestamp}.png'
 plt.savefig(plot_path)

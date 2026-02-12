@@ -1,3 +1,5 @@
+# src/email_assistant/prompts.py
+
 from datetime import datetime
 
 # Email assistant triage prompt 

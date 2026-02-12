@@ -1,4 +1,10 @@
 #!/usr/bin/env python
+"""Notebook smoke-test runner: executes example notebooks to ensure they run.
+
+This test discovers notebooks in `notebooks/` and executes them end-to-end
+to catch execution errors or missing dependencies during CI or local runs.
+"""
+
 import os
 import sys
 import nbformat

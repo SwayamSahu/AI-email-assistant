@@ -1,4 +1,11 @@
 #!/usr/bin/env python
+# tests/test_response.py
+"""Tests for assistant responses: verifies expected tool-calls and criteria evaluation.
+
+This module contains pytest cases that run example emails through the
+email assistant, assert expected tool calls are emitted, and evaluate
+response quality against human-authored criteria.
+"""
 
 import uuid
 import importlib

@@ -1,3 +1,4 @@
+# src/email_assistant/tools/default/prompt_templates.py
 """Tool prompt templates for the email assistant."""
 
 # Standard tool descriptions for insertion into prompts

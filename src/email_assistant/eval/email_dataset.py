@@ -1,4 +1,12 @@
-"""Email evaluation dataset with ground truth classifications."""
+# src/email_assistant/eval/email_dataset.py
+"""Email evaluation dataset with ground truth classifications.
+
+This module defines a small set of example emails and their expected
+triage labels (choices: "ignore", "notify", "respond") used to evaluate
+the email assistant. Each example is structured as an `inputs` dict with
+`email_input` and an `outputs` dict with `classification` for easy use
+with LangSmith evaluation runners.
+"""
 
 # Common reply email
 STANDARD_EMAIL = {

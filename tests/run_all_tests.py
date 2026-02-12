@@ -1,4 +1,12 @@
 #!/usr/bin/env python
+# tests/run_all_tests.py
+"""Simple test-runner that executes the project's pytest suites.
+
+This script orchestrates running pytest for the email assistant
+implementations, sets LangSmith-related environment variables for
+logging/tracing, and runs selected test files per implementation.
+"""
+
 import os
 import subprocess
 import sys

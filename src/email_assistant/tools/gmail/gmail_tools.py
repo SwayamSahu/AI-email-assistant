@@ -1,6 +1,134 @@
-"""
-Gmail tools implementation module. 
-This module formats the Gmail API functions into LangChain tools.
+# src/email_assistant/tools/gmail/gmail_tools.py
+"""Gmail Integration Tools for Email Assistant.
+
+This module provides the complete Gmail API integration for the email assistant system.
+It handles fetching emails, sending responses, and managing calendar scheduling directly with Gmail.
+
+WORKFLOW DIAGRAM:
+═════════════════════════════════════════════════════════════════════════════
+                            Email Assistant Gmail Integration
+                                    
+              ┌─────────────────────────────────────────────────────┐
+              │         1. FETCH EMAILS (fetch_emails_tool)         │
+              │─────────────────────────────────────────────────────│
+              │ • Uses Gmail API to search recent unread emails     │
+              │ • Filters by: time (minutes_since), sender/recipient│
+              │ • Extracts: sender, subject, body, metadata         │
+              │ • Returns: Formatted email list for processing      │
+              └────────────────────────────┬──────────────────────┘
+                                           │
+                                           ▼
+              ┌─────────────────────────────────────────────────────┐
+              │        2. PROCESS & RESPOND (send_email_tool)       │
+              │─────────────────────────────────────────────────────│
+              │ • LLM reads fetched emails                           │
+              │ • LLM generates response using write_email tool     │
+              │ • Sends reply to original email thread              │
+              │ • Marks original as read                            │
+              └────────────────────────────┬──────────────────────┘
+                                           │
+                                           ▼
+              ┌─────────────────────────────────────────────────────┐
+              │    3. CALENDAR INTEGRATION (check_calendar_tool)    │
+              │─────────────────────────────────────────────────────│
+              │ • Checks availability on specified dates            │
+              │ • Finds free slots in work hours (9 AM - 5 PM)      │
+              │ • Provides availability info for scheduling         │
+              └────────────────────────────┬──────────────────────┘
+                                           │
+                                           ▼
+              ┌─────────────────────────────────────────────────────┐
+              │    4. SCHEDULE MEETINGS (schedule_meeting_tool)     │
+              │─────────────────────────────────────────────────────│
+              │ • Creates Google Calendar events                    │
+              │ • Sends invites to attendees                        │
+              │ • Handles timezone conversion                       │
+              │ • Sends notifications to participants              │
+              └────────────────────────────┬──────────────────────┘
+                                           │
+                                           ▼
+                              ✓ Task Complete!
+
+═════════════════════════════════════════════════════════════════════════════
+
+KEY CONCEPTS:
+
+1. **Credentials Management** (get_credentials)
+   - Loads Gmail/Calendar API credentials from multiple sources:
+     * Direct parameters (gmail_token, gmail_secret)
+     * Environment variables (GMAIL_TOKEN, GMAIL_SECRET)
+     * Local files (.secrets/token.json, .secrets/secrets.json)
+   - Returns valid Google OAuth2 Credentials object
+
+2. **Email Fetching** (fetch_group_emails)
+   - Main helper function for retrieving emails
+   - Uses Gmail API search query to find emails
+   - Processes each email's full thread context
+   - Filters to latest unread messages (unless include_read=True)
+   - Handles mock data when API unavailable
+   - Yields EmailData dictionaries one at a time
+
+3. **Email Sending** (send_email)
+   - Helper function to send email replies
+   - Creates MIME messages with proper formatting
+   - Maintains thread context (replies to original thread)
+   - Supports additional recipients (CC)
+   - Falls back to mock when Gmail API unavailable
+
+4. **Calendar Management** (get_calendar_events, send_calendar_invite)
+   - Checks calendar availability on specified dates
+   - Calculates free slots during working hours
+   - Schedules meetings and sends invites
+   - Handles timezone conversion
+   - Logs detailed information for debugging
+
+5. **Error Handling & Fallbacks**
+   - All functions gracefully handle API failures
+   - Mock implementations when Gmail API unavailable
+   - Comprehensive logging for troubleshooting
+   - Detailed error messages for debugging
+
+TOOLS PROVIDED (LangChain @tool decorated):
+
+1. fetch_emails_tool(email_address, minutes_since=30)
+   → Returns list of recent unread emails
+
+2. send_email_tool(email_id, response_text, email_address, additional_recipients)
+   → Sends email reply to Gmail thread
+
+3. check_calendar_tool(dates)
+   → Returns calendar events and available slots
+
+4. schedule_meeting_tool(attendees, title, start_time, end_time, organizer_email, timezone)
+   → Creates calendar event and sends invites
+
+EXAMPLE USAGE:
+──────────────
+# Fetch recent emails
+emails = fetch_group_emails(
+    email_address="user@gmail.com",
+    minutes_since=60,
+    include_read=False
+)
+
+# Send email reply
+success = send_email(
+    email_id="message123",
+    response_text="Thanks for reaching out!",
+    email_address="user@gmail.com"
+)
+
+# Check calendar
+events = get_calendar_events(["2026-01-17"])
+
+# Schedule meeting
+success = send_calendar_invite(
+    attendees=["colleague@gmail.com"],
+    title="Project Discussion",
+    start_time="2026-01-17T14:00:00",
+    end_time="2026-01-17T15:00:00",
+    organizer_email="user@gmail.com"
+)
 """
 
 import os
@@ -39,9 +167,30 @@ try:
     logging.basicConfig(level=logging.INFO)
     logger = logging.getLogger(__name__)
     
+    # ============================================================================
+    # Helper Functions for Message Processing
+    # ============================================================================
+    
     # Email content extraction function
     def extract_message_part(payload):
-        """Extract content from a message part."""
+        """Extract content from a message part.
+        
+        This function recursively processes Gmail message payloads to extract
+        the actual email content. Gmail messages can have complex nested structures:
+        - Simple messages: Direct body content in base64
+        - Multipart messages: Multiple parts (text, HTML, attachments, etc.)
+        
+        The function handles:
+        1. Base64 decoding of email content
+        2. Recursive traversal of multipart structures
+        3. Extraction of text content only (skips attachments)
+        
+        Args:
+            payload: Message payload from Gmail API
+            
+        Returns:
+            str: Extracted and decoded email content
+        """
         if payload.get("body", {}).get("data"):
             # Handle base64 encoded content
             data = payload["body"]["data"]
@@ -62,25 +211,34 @@ try:
     
     # Function to get credentials from token.json or environment variables
     def get_credentials(gmail_token=None, gmail_secret=None):
-        """
-        Get Gmail API credentials from token.json or environment variables.
+        """Get Gmail API credentials from token.json or environment variables.
         
-        This function attempts to load credentials from multiple sources in this order:
+        This function attempts to load credentials from multiple sources in priority order:
         1. Directly passed gmail_token and gmail_secret parameters
         2. Environment variables GMAIL_TOKEN and GMAIL_SECRET
         3. Local files at token_path (.secrets/token.json) and secrets_path (.secrets/secrets.json)
         
+        This flexibility allows the system to work in different environments:
+        - Local development: Reads from .secrets/token.json file
+        - Cloud deployment: Reads from environment variables
+        - Runtime configuration: Uses provided parameters
+        
         Args:
             gmail_token: Optional JSON string containing token data
+                        Expected format: {"token": "...", "refresh_token": "...", ...}
             gmail_secret: Optional JSON string containing credentials
+                         Currently not used but reserved for future OAuth setup
             
         Returns:
             Google OAuth2 Credentials object or None if credentials can't be loaded
+            
+        Note:
+            Logs detailed warnings/errors but doesn't raise exceptions (graceful failure)
         """
         token_path = _SECRETS_DIR / "token.json"
         token_data = None
         
-        # Try to get token data from various sources
+        # Try to get token data from various sources in priority order
         if gmail_token:
             # 1. Use directly passed token parameter if available
             try:
@@ -117,7 +275,8 @@ try:
         try:
             from google.oauth2.credentials import Credentials
             
-            # Create credentials object with specific format
+            # Create credentials object with specific format expected by Google API
+            # This format includes all required OAuth2 token information
             credentials = Credentials(
                 token=token_data.get("token"),
                 refresh_token=token_data.get("refresh_token"),
@@ -169,10 +328,12 @@ def fetch_group_emails(
         include_read: Whether to include already read emails (default: False)
         skip_filters: Skip thread and sender filtering (return all messages, default: False)
         
-    Yields:
-        Dict objects containing processed email information
     """
     use_mock = False
+    
+    # ════════════════════════════════════════════════════════════════
+    # STEP 1: Check if Gmail API is available and credentials exist
+    # ════════════════════════════════════════════════════════════════
     
     # Check if we need to use mock implementation
     if not GMAIL_API_AVAILABLE:
@@ -189,9 +350,14 @@ def fetch_group_emails(
             logger.warning("Using mock implementation instead")
             use_mock = True
     
+    # ════════════════════════════════════════════════════════════════
+    # STEP 2: Return mock data if Gmail API isn't available
+    # ════════════════════════════════════════════════════════════════
+    
     # Return mock data if needed
     if use_mock:
         # For demo purposes, we return a mock email
+        # This allows the system to work even without Gmail API setup
         mock_email = {
             "from_email": "sender@example.com",
             "to_email": email_address,
@@ -205,11 +371,15 @@ def fetch_group_emails(
         yield mock_email
         return
     
+    # ════════════════════════════════════════════════════════════════
+    # STEP 3: Fetch and process real emails from Gmail
+    # ════════════════════════════════════════════════════════════════
+    
     try:
         # Get Gmail API credentials from parameters, environment variables, or local files
         creds = get_credentials(gmail_token, gmail_secret)
         
-        # Check if credentials are valid
+        # Check if credentials are valid before proceeding
         if not creds or not hasattr(creds, 'authorize'):
             logger.warning("Invalid Gmail credentials, using mock implementation")
             logger.warning("Ensure GMAIL_TOKEN environment variable is set or token.json file exists")
@@ -225,45 +395,63 @@ def fetch_group_emails(
             yield mock_email
             return
             
+        # Build Gmail API service object
+        # This is the main interface to Gmail API methods
         service = build("gmail", "v1", credentials=creds)
         
-        # Calculate timestamp for filtering
+        # Calculate timestamp for time-based filtering
+        # Convert minutes_since into a Unix timestamp for Gmail's after: filter
         after = int((datetime.now() - timedelta(minutes=minutes_since)).timestamp())
         
-        # Construct Gmail search query
+        # ════════════════════════════════════════════════════════════════
+        # STEP 4: Construct Gmail Search Query
+        # ════════════════════════════════════════════════════════════════
+        
+        # Gmail uses a special query syntax for searching emails
         # This query searches for:
-        # - Emails sent to or from the specified address
-        # - Emails after the specified timestamp
-        # - Including emails from all categories (inbox, updates, promotions, etc.)
+        # - Emails sent to OR from the specified email address
+        # - Only emails received after the specified time
+        # - Optionally filtered to unread emails only
         
         # Base query with time filter
+        # Format: (to:email@address.com OR from:email@address.com) after:1234567890
         query = f"(to:{email_address} OR from:{email_address}) after:{after}"
         
         # Only include unread emails unless include_read is True
+        # Adding " is:unread" filter reduces spam and focuses on new messages
         if not include_read:
             query += " is:unread"
         else:
             logger.info("Including read emails in search")
             
-        # Log the final query for debugging
+        # Log the final query for debugging purposes
         logger.info(f"Gmail search query: {query}")
             
         # Additional filter options (commented out by default)
         # If you want to include emails from specific categories, use:
         # query += " category:(primary OR updates OR promotions)"
         
+        # ════════════════════════════════════════════════════════════════
+        # STEP 5: Execute Gmail Search with Pagination
+        # ════════════════════════════════════════════════════════════════
+        
         # Retrieve all matching messages (handling pagination)
+        # Gmail API returns results in pages of up to 100 messages
         messages = []
         nextPageToken = None
         logger.info(f"Fetching emails for {email_address} from last {minutes_since} minutes")
         
+        # Loop through all pages of results
         while True:
+            # Execute the search query with pagination token
             results = (
                 service.users()
                 .messages()
                 .list(userId="me", q=query, pageToken=nextPageToken)
                 .execute()
             )
+            
+            # Extract messages from results
             if "messages" in results:
                 new_messages = results["messages"]
                 messages.extend(new_messages)
@@ -271,12 +459,18 @@ def fetch_group_emails(
             else:
                 logger.info("No messages found in this page")
                 
+            # Check for next page token (indicates more results available)
             nextPageToken = results.get("nextPageToken")
             if not nextPageToken:
+                # No more pages - we've retrieved all results
                 logger.info(f"Total messages found: {len(messages)}")
                 break
 
-        # Process each message
+        # ════════════════════════════════════════════════════════════════
+        # STEP 6: Process Each Message
+        # ════════════════════════════════════════════════════════════════
+        
+        # Process each message individually to extract and yield email data
         count = 0
         for message in messages:
             try:

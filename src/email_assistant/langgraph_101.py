@@ -1,3 +1,32 @@
+"""LangGraph 101: Building Your First Agent with LangGraph.
+
+This is a minimal example showing the core concepts of LangGraph:
+
+1. **Tools**: Functions the LLM can call (write_email in this example)
+2. **LLM with Tools**: Bind tools to an LLM so it can decide to use them
+3. **Graph Nodes**: Steps in the workflow (call_llm, run_tool)
+4. **Edges**: Connections between nodes that define the workflow flow
+5. **Conditional Edges**: Routes that decide where to go next based on state
+6. **StateGraph**: Container that defines the entire workflow
+
+Workflow:
+    START → call_llm (LLM decides) → should_continue (router)
+                                          ↓
+                                      run_tool (execute) → END
+                                      
+The LLM keeps getting called until it decides there are no more tools to call.
+This creates a flexible agentic loop where the LLM controls the flow.
+
+**Key Learning Points:**
+- How to create and bind tools to an LLM
+- How to define workflow nodes (functions that transform state)
+- How to connect nodes with edges (sequential flow)
+- How to use conditional_edges for routing decisions
+- How StateGraph compiles into an executable agent
+
+This is the simplest working example - all more complex agents build on this pattern.
+"""
+
 from typing import Literal
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool

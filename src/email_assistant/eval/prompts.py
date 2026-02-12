@@ -1,4 +1,6 @@
 # Used in /eval/evaluate_triage.py
+# src/email_assistant/eval/prompts.py
+"""Prompt templates for email assistant evaluation tasks."""
 TRIAGE_CLASSIFICATION_PROMPT = """
 
 <Task>

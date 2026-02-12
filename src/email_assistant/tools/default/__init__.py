@@ -1,3 +1,4 @@
+# src/email_assistant/tools/default/__init__.py
 """Default tools for email assistant."""
 
 from email_assistant.tools.default.email_tools import write_email, triage_email, Done

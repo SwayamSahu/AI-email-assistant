@@ -1,3 +1,42 @@
+# src/email_assistant/utils.py 
+"""Utility Functions for Email Assistant.
+
+This module contains helper functions used throughout the email assistant system:
+
+**Email Formatting Functions:**
+- format_email_markdown(): Formats email data into readable markdown for display
+- format_gmail_markdown(): Gmail-specific version with HTML-to-text conversion
+- format_for_display(): Formats tool calls (email drafts, calendar invites, questions) for UI display
+
+**Email Parsing Functions:**
+- parse_email(): Extracts email fields (author, to, subject, content) from input dictionary
+- parse_gmail(): Gmail-specific parsing that also returns email ID
+- These normalize different email data formats into consistent tuples
+
+**Message Handling Functions:**
+- extract_message_content(): Safely extracts content from LangChain message objects
+  - Handles recursion markers, strings, and list-format content
+  - Prevents infinite loops when message content references itself
+- format_messages_string(): Converts messages list into formatted string for analysis
+- extract_tool_calls(): Pulls tool call names from messages (works with dicts or objects)
+
+**Example Management Functions:**
+- format_few_shot_examples(): Formats vector store examples for display
+  - Used in evaluation/learning to show correct classification examples
+  - Parses "Email: ... Original routing: ... Correct routing: ..." format
+
+**Visualization Functions:**
+- show_graph(): Displays LangGraph mermaid diagrams with error handling
+  - Tries default renderer first, falls back to pyppeteer if mermaid.ink times out
+  - Used in Jupyter notebooks to visualize workflow structure
+
+These utilities enable:
+- Clean data transformation between different formats
+- Safe handling of LangChain message objects
+- Consistent UI display of emails and tool calls
+- Robust graph visualization in notebooks
+"""
+
 from typing import List, Any
 import json
 import html2text
