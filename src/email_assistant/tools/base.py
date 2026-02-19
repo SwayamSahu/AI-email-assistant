@@ -65,7 +65,7 @@ to the LLM during workflow initialization.
 from typing import Dict, List, Callable, Any, Optional
 from langchain_core.tools import BaseTool
 
-def get_tools(tool_names: Optional[List[str]] = None, include_gmail: bool = False) -> List[BaseTool]:
+def get_tools(tool_names: Optional[List[str]] = None, include_gmail: bool = False, include_outlook: bool = False) -> List[BaseTool]:
     """Get specified tools or all tools if tool_names is None.
     
     This is the primary function for retrieving tools to bind to the LLM. It supports
@@ -82,6 +82,10 @@ def get_tools(tool_names: Optional[List[str]] = None, include_gmail: bool = Fals
     3. **Include Gmail tools**
        tools = get_tools(include_gmail=True)
        Returns: Default tools + Gmail tools (if Gmail API available)
+       
+    4. **Include Outlook tools**
+       tools = get_tools(include_outlook=True)
+       Returns: Default tools + Outlook tools (if Outlook API available)
     
     Tool Flow in Workflow:
     1. Tools are retrieved by this function
@@ -97,13 +101,16 @@ def get_tools(tool_names: Optional[List[str]] = None, include_gmail: bool = Fals
         include_gmail: Whether to include Gmail integration tools.
                       Default: False (use mock tools)
                       Set to True for real Gmail integration
+        include_outlook: Whether to include Outlook integration tools.
+                        Default: False (use mock tools)
+                        Set to True for real Outlook integration
         
     Returns:
         List[BaseTool]: List of tool objects ready to be bound to LLM
         
     Raises:
         KeyError: If requested tool_name doesn't exist in registry
-        ImportError: Silently caught if Gmail tools unavailable
+        ImportError: Silently caught if Gmail/Outlook tools unavailable
         
     Examples:
         >>> # Get all tools for mock email assistant
@@ -120,6 +127,9 @@ def get_tools(tool_names: Optional[List[str]] = None, include_gmail: bool = Fals
         >>> tools = get_tools(include_gmail=True)
         >>> # write_email, Done, Question, schedule_meeting, check_calendar_availability,
         >>> # fetch_emails_tool, send_email_tool, check_calendar_tool, schedule_meeting_tool
+        
+        >>> # Get all tools including Outlook for real Outlook integration
+        >>> tools = get_tools(include_outlook=True)
     """
     # Import default tools (always available)
     # These are mock implementations for testing and development
@@ -157,6 +167,31 @@ def get_tools(tool_names: Optional[List[str]] = None, include_gmail: bool = Fals
             })
         except ImportError:
             # If Gmail tools aren't available (e.g., missing dependencies),
+            # continue without them rather than failing
+            # This allows the system to work with just mock tools
+            pass
+    
+    # Optionally add Outlook tools for real Outlook integration
+    if include_outlook:
+        try:
+            # Import Outlook tools (requires Outlook API setup)
+            # These are real implementations that interact with Outlook/Microsoft Graph API
+            from email_assistant.tools.outlook.outlook_tools import (
+                fetch_emails_tool,           # Fetch emails from Outlook
+                send_email_tool,             # Send emails via Outlook
+                check_calendar_tool,         # Check Outlook Calendar
+                schedule_meeting_tool        # Schedule on Outlook Calendar
+            )
+            
+            # Add Outlook tools to registry
+            all_tools.update({
+                "fetch_emails_tool": fetch_emails_tool,
+                "send_email_tool": send_email_tool,
+                "check_calendar_tool": check_calendar_tool,
+                "schedule_meeting_tool": schedule_meeting_tool,
+            })
+        except ImportError:
+            # If Outlook tools aren't available (e.g., missing dependencies),
             # continue without them rather than failing
             # This allows the system to work with just mock tools
             pass

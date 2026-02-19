@@ -203,6 +203,80 @@ def parse_gmail(email_input: dict) -> tuple[str, str, str, str, str]:
         email_input["body"],
         email_input["id"],
     )
+
+def parse_outlook(email_input: dict) -> tuple[str, str, str, str, str]:
+    """Parse an email input dictionary for Outlook, including the email ID.
+    
+    This function parses Outlook email data in the same format as Gmail,
+    returning a consistent tuple format used across the agent.
+
+    Args:
+        email_input (dict): Dictionary containing email fields:
+            - from: Sender's email
+            - to: Recipient's email
+            - subject: Email subject line
+            - body: Full email content
+            - id: Outlook message ID
+            
+    Returns:
+        tuple[str, str, str, str, str]: Tuple containing:
+            - author: Sender's email
+            - to: Recipient's email
+            - subject: Email subject line
+            - email_thread: Full email content
+            - email_id: Email ID
+    """
+    print("!Email_input from Outlook!")
+    print(email_input)
+
+    # Outlook schema (same as Gmail)
+    return (
+        email_input["from"],
+        email_input["to"],
+        email_input["subject"],
+        email_input["body"],
+        email_input["id"],
+    )
+
+def format_outlook_markdown(subject, author, to, email_thread, email_id=None):
+    """Format Outlook email details into a nicely formatted markdown string for display,
+    with HTML to text conversion for HTML content
+    
+    Args:
+        subject: Email subject
+        author: Email sender
+        to: Email recipient
+        email_thread: Email content (possibly HTML)
+        email_id: Optional email ID (for Outlook API)
+    """
+    id_section = f"\n**ID**: {email_id}" if email_id else ""
+    
+    # Check if email_thread is HTML content and convert to text if needed
+    if email_thread and (email_thread.strip().startswith("<!DOCTYPE") or 
+                          email_thread.strip().startswith("<html") or
+                          "<body" in email_thread):
+        # Convert HTML to markdown text
+        try:
+            import html2text
+            h = html2text.HTML2Text()
+            h.ignore_links = False
+            h.ignore_images = True
+            h.body_width = 0  # Don't wrap text
+            email_thread = h.handle(email_thread)
+        except ImportError:
+            # If html2text is not available, just use the raw content
+            pass
+    
+    return f"""
+
+**Subject**: {subject}
+**From**: {author}
+**To**: {to}{id_section}
+
+{email_thread}
+
+---
+"""
     
 def extract_message_content(message) -> str:
     """Extract content from different message types as clean string.
