@@ -93,7 +93,7 @@ TOOLS PROVIDED (LangChain @tool decorated):
 1. fetch_emails_tool(email_address, minutes_since=30)
    → Returns list of recent unread emails
 
-2. send_email_tool(email_id, response_text, email_address, additional_recipients)
+2. send_email_tool(email_id, response_text, email_address, addn_receipients)
    → Sends email reply to Gmail thread
 
 3. check_calendar_tool(dates)
