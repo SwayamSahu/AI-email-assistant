@@ -1,3 +1,4 @@
+# src/email_assistant/email_assistant_hitl_memory_outlook.py
 """
 Outlook-integrated Email Assistant with Human-in-the-Loop and Memory.
 
