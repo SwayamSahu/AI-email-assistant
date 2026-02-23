@@ -168,7 +168,54 @@ pytest tests/test_notebooks.py -v
 
 Add [LangMem](https://langchain-ai.github.io/langmem/) to manage memories:
 * Manage a collection of background memories. 
-* Add memory tools that can look up facts in the background memories. 
+* Add memory tools that can look up facts in the background memories.
+
+
+# AI-email-assistant
+
+<img width="1511" height="888" alt="image" src="https://github.com/user-attachments/assets/f6920494-8161-4cec-92f5-b2a66da5ccb0" />
+
+<img width="1511" height="899" alt="image" src="https://github.com/user-attachments/assets/d963ac07-4b08-4015-84ec-44c1d35e1151" />
+
+<img width="1511" height="543" alt="image" src="https://github.com/user-attachments/assets/23106440-e566-449c-81d2-f50af3ca7ebd" />
+
+<img width="1511" height="507" alt="image" src="https://github.com/user-attachments/assets/f855edac-a0c0-4f58-a6cd-c6d844285344" />
+
+<img width="1511" height="902" alt="image" src="https://github.com/user-attachments/assets/55a1b087-4d3a-4c85-adeb-be83031b067d" />
+
+<img width="1511" height="560" alt="image" src="https://github.com/user-attachments/assets/0c8deadf-4e47-4214-b286-9cf3321e713b" />
+
+<img width="1511" height="899" alt="image" src="https://github.com/user-attachments/assets/be78c191-526d-4a64-a774-80d0905259cb" />
+
+<img width="1511" height="826" alt="image" src="https://github.com/user-attachments/assets/81a8a3f0-4f18-4265-a951-e92d609e26bf" />
+
+<img width="1511" height="883" alt="image" src="https://github.com/user-attachments/assets/b1d05b11-b1f8-49ec-ba2a-f6e404082cdf" />
+
+<img width="1511" height="883" alt="image" src="https://github.com/user-attachments/assets/95c04bde-bba5-45ba-8c92-5e61fffa21a1" />
+
+<img width="1511" height="883" alt="image" src="https://github.com/user-attachments/assets/3a04056d-45da-43f5-9761-35dd025f382a" />
+
+<img width="1511" height="902" alt="image" src="https://github.com/user-attachments/assets/a4e27bc5-c2fa-4270-b175-6384a6f43817" />
+
+Easily Trace errors in nodes and workflows with LangSmith
+
+<img width="1501" height="897" alt="image" src="https://github.com/user-attachments/assets/f1dada56-6e89-4bbb-a6d2-807ed7be1bfb" />
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
