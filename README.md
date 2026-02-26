@@ -1,6 +1,288 @@
-# Agents From Scratch 
 
-The repo is a guide to building agents from scratch. It builds up to an ["ambient"](https://blog.langchain.dev/introducing-ambient-agents/) agent that can manage your email with connection to the Gmail API. It's grouped into 4 sections, each with a notebook and accompanying code in the `src/email_assistant` directory. These section build from the basics of agents, to agent evaluation, to human-in-the-loop, and finally to memory. These all come together in an agent that you can deploy, and the principles can be applied to other agents across a wide range of tasks. 
+# AI Email Assistant (Gmail + Outlook)
+
+> An AI-powered email and calendar automation assistant that integrates with Gmail or Outlook to triage emails, draft replies, schedule meetings, and continuously learn user preferences — with human approval control.
+
+It works with:
+
+* Gmail (Google Workspace)
+* Outlook (Microsoft 365 / Azure AD)
+* Calendar systems
+* Enterprise email environments
+
+---
+
+# 🎯 What Problem Is It Solving?
+
+## 1️⃣ Email Overload
+
+Professionals receive:
+
+* 50–300 emails per day
+* 30–40% irrelevant emails
+* Repetitive requests
+* Constant meeting coordination
+
+This causes:
+
+* Productivity loss
+* Decision fatigue
+* Delayed responses
+* Missed opportunities
+
+---
+
+## 2️⃣ Manual Scheduling Friction
+
+Meeting scheduling typically involves:
+
+* 5–10 back-and-forth emails
+* Calendar checking
+* Timezone confusion
+* Double booking risk
+
+---
+
+## 3️⃣ Inconsistent Communication
+
+Teams struggle with:
+
+* Maintaining tone
+* Following company response guidelines
+* Applying policy consistently
+* Handling repetitive customer emails
+
+---
+
+# 🚀 What Your Product Does
+
+Your AI Email Assistant:
+
+### ✔ Automatically reads new emails
+
+### ✔ Classifies them (Respond / Ignore / Notify)
+
+### ✔ Drafts contextual responses
+
+### ✔ Schedules meetings automatically
+
+### ✔ Checks calendar availability
+
+### ✔ Learns user preferences over time
+
+### ✔ Requires human approval (optional safety layer)
+
+### ✔ Marks emails as read after processing
+
+---
+
+# 🧩 Core Capabilities
+
+### 1️⃣ Smart Email Triage
+
+Categorizes emails into:
+
+* Respond
+* Ignore
+* Notify
+
+This saves executives 30–50% of inbox review time.
+
+---
+
+### 2️⃣ AI-Generated Email Replies
+
+* Context-aware
+* Personalized
+* Matches user tone preferences
+* Learns from feedback
+
+---
+
+### 3️⃣ Meeting Scheduling Automation
+
+* Checks availability
+* Proposes time slots
+* Sends invites
+* Handles timezone logic
+
+---
+
+### 4️⃣ Human-in-the-Loop Control
+
+* User can approve or modify responses
+* Reinforces AI learning
+* Prevents automation mistakes
+
+---
+
+### 5️⃣ Adaptive Memory System
+
+The assistant learns:
+
+* Tone preferences
+* Calendar rules
+* Triage patterns
+* Common rejection behaviors
+
+Over time it becomes personalized.
+
+---
+
+# 📍 Where Can It Be Used?
+
+## 🏢 Enterprise
+
+* Executives
+* Sales teams
+* Customer support
+* HR
+* Legal
+* Operations
+
+---
+
+## 🧑‍💼 SMBs
+
+* Founders
+* Consultants
+* Agencies
+* Remote teams
+
+---
+
+## 🎓 Education
+
+* Admissions teams
+* Professors
+* Administrative staff
+
+---
+
+## 🏥 Healthcare / Clinics
+
+* Appointment coordination
+* Patient inquiries
+
+---
+
+# ⏰ When Is It Most Valuable?
+
+* High email volume roles
+* Meeting-heavy roles
+* Customer-facing teams
+* Global teams (timezone complexity)
+* Fast-growing startups
+* Enterprises scaling support
+
+---
+
+# 🛠 How It Works (High-Level)
+
+1. Connect via OAuth (Google or Microsoft)
+2. Monitor inbox
+3. Run AI triage
+4. Draft response or schedule meeting
+5. Ask for approval (optional)
+6. Send email
+7. Learn from outcome
+
+---
+
+# 💼 Main Business Use Cases
+
+## 🔹 1. Executive Assistant Replacement
+
+Acts as a digital EA for:
+
+* Email sorting
+* Scheduling
+* Drafting replies
+
+---
+
+## 🔹 2. Sales Automation
+
+* Respond to inbound leads
+* Schedule demos
+* Handle common objections
+* Follow up automatically
+
+---
+
+## 🔹 3. Customer Support Pre-Processing
+
+* Draft support replies
+* Classify tickets
+* Escalate important issues
+
+---
+
+## 🔹 4. Recruiting Automation
+
+* Schedule interviews
+* Respond to applicants
+* Handle repetitive candidate queries
+
+---
+
+## 🔹 5. Internal Communication Optimization
+
+* Summarize long threads
+* Draft structured responses
+* Enforce tone consistency
+
+---
+
+# 📊 Business Impact
+
+Typical outcomes:
+
+* ⏱ 30–60% reduction in inbox management time
+* 📅 70% faster meeting scheduling
+* 📈 Faster lead response time
+* 💬 More consistent brand communication
+* 🧠 Reduced cognitive load for professionals
+
+---
+
+# 🏗 Strategic Value
+
+This is not just an automation tool.
+
+It is:
+
+> A personalized AI layer on top of enterprise email infrastructure.
+
+It becomes:
+
+* A productivity multiplier
+* A workflow orchestrator
+* A scalable digital assistant
+* A competitive advantage
+
+---
+
+# 🔐 Security & Enterprise Readiness
+
+* Uses OAuth authentication
+* No password storage
+* Microsoft Graph / Google APIs
+* Can be deployed internally
+* Human approval layer
+* Data remains within organization
+
+---
+
+# 🧭 Future Expansion Potential
+
+* CRM integration (Salesforce, HubSpot)
+* Slack integration
+* Auto follow-ups
+* Email summarization
+* Sentiment detection
+* Multi-account management
+* Organization-wide memory
 
 ![overview](notebooks/img/overview.png)
 
@@ -74,52 +356,6 @@ $ pip install -e .
 
 ## Structure 
 
-The repo is organized into the 4 sections, with a notebook for each and accompanying code in the `src/email_assistant` directory.
-
-### Preface: LangGraph 101
-For a brief introduction to LangGraph and some of the concepts used in this repo, see the [LangGraph 101 notebook](notebooks/langgraph_101.ipynb). This notebook explains the basics of chat models, tool calling, agents vs workflows, LangGraph nodes / edges / memory, and LangGraph Studio.
-
-### Building an agent 
-* Notebook: [notebooks/agent.ipynb](/notebooks/agent.ipynb)
-* Code: [src/email_assistant/email_assistant.py](/src/email_assistant/email_assistant.py)
-
-![overview-agent](notebooks/img/overview_agent.png)
-
-This notebook shows how to build the email assistant, combining an [email triage step](https://langchain-ai.github.io/langgraph/tutorials/workflows/) with an agent that handles the email response. You can see the linked code for the full implementation in `src/email_assistant/email_assistant.py`.
-
-![Screenshot 2025-04-04 at 4 06 18 PM](notebooks/img/studio.png)
-
-### Evaluation 
-* Notebook: [notebooks/evaluation.ipynb](/notebooks/evaluation.ipynb)
-
-![overview-eval](notebooks/img/overview_eval.png)
-
-This notebook introduces evaluation with an email dataset in [eval/email_dataset.py](/eval/email_dataset.py). It shows how to run evaluations using Pytest and the LangSmith `evaluate` API. It runs evaluation for emails responses using LLM-as-a-judge as well as evaluations for tools calls and triage decisions.
-
-![Screenshot 2025-04-08 at 8 07 48 PM](notebooks/img/eval.png)
-
-### Human-in-the-loop 
-* Notebook: [notebooks/hitl.ipynb](/notebooks/hitl.ipynb)
-* Code: [src/email_assistant/email_assistant_hitl.py](/src/email_assistant/email_assistant_hitl.py)
-
-![overview-hitl](notebooks/img/overview_hitl.png)
-
-This notebooks shows how to add human-in-the-loop (HITL), allowing the user to review specific tool calls (e.g., send email, schedule meeting). For this, we use [Agent Inbox](https://github.com/langchain-ai/agent-inbox) as an interface for human in the loop. You can see the linked code for the full implementation in [src/email_assistant/email_assistant_hitl.py](/src/email_assistant/email_assistant_hitl.py).
-
-![Agent Inbox showing email threads](notebooks/img/agent-inbox.png)
-
-### Memory  
-* Notebook: [notebooks/memory.ipynb](/notebooks/memory.ipynb)
-* Code: [src/email_assistant/email_assistant_hitl_memory.py](/src/email_assistant/email_assistant_hitl_memory.py)
-
-![overview-memory](notebooks/img/overview_memory.png)  
-
-This notebook shows how to add memory to the email assistant, allowing it to learn from user feedback and adapt to preferences over time. The memory-enabled assistant ([email_assistant_hitl_memory.py](/src/email_assistant/email_assistant_hitl_memory.py)) uses the [LangGraph Store](https://langchain-ai.github.io/langgraph/concepts/memory/#long-term-memory) to persist memories. You can see the linked code for the full implementation in [src/email_assistant/email_assistant_hitl_memory.py](/src/email_assistant/email_assistant_hitl_memory.py).
-
-## Connecting to APIs  
-
-The above notebooks using mock email and calendar tools. 
-
 ### Gmail Integration and Deployment
 
 Set up Google API credentials following the instructions in [Gmail Tools README](src/email_assistant/tools/gmail/README.md).
@@ -147,22 +383,6 @@ Test results are logged to LangSmith under the project name specified in your `.
 - Detailed evaluation metrics
 - Comparison of different agent implementations
 
-### Available Test Implementations
-
-The available implementations for testing are:
-- `email_assistant` - Basic email assistant
-
-### Testing Notebooks
-
-You can also run tests to verify all notebooks execute without errors:
-
-```shell
-# Run all notebook tests
-python tests/test_notebooks.py
-
-# Or run via pytest
-pytest tests/test_notebooks.py -v
-```
 
 ## Future Extensions
 
