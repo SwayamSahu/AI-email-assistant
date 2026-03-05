@@ -421,6 +421,9 @@ Easily Trace errors in nodes and workflows with LangSmith
 
 <img width="1501" height="897" alt="image" src="https://github.com/user-attachments/assets/f1dada56-6e89-4bbb-a6d2-807ed7be1bfb" />
 
+<img width="376" height="825" alt="image" src="https://github.com/user-attachments/assets/b7c49105-5a10-4365-a975-33964ef342be" />
+
+
 
 
 
